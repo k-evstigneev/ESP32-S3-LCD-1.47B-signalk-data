@@ -2,7 +2,7 @@
 
 | | |
 | --- | --- |
-| Status | Describes what exists: commit `9543edd` (2026-12-30) plus the satellite count on POS |
+| Status | Describes what exists: commit `9543edd` (2026-12-30) plus the satellite count on POS and the [info tab](2026-12-30-info-tab-design.md) |
 | Hardware | Waveshare ESP32-S3-LCD-1.47B |
 | Basis | Source code, README and a successful build. Behaviour was not re-tested on the board for this document. |
 
@@ -19,6 +19,7 @@ the WiFi access point and the Signal K server.
 ### Goals
 
 - Show magnetic heading, true heading and position, with the number of satellites used.
+- Show live technical information to anyone curious about the device.
 - Never present old data as current.
 - Say what is missing when a value can't be shown.
 - Start and recover without user action, in whatever order the board, WiFi and server come up.
@@ -59,12 +60,13 @@ Uptime   14 s                      Uptime   19 s
 ### 2.2 Data screens
 
 ```
-+-----------+-----------+-----------+   +-----------+-----------+-----------+
-|    HDM    |    HDG    |    POS    |   |    HDM    |    HDG    |    POS    |
++----------+----------+---------+---+   +----------+----------+---------+---+
+|   HDM    |   HDG    |   POS   | * |   |   HDM    |   HDG    |   POS   | * |
 |                                   |   |      59 °  26.250' N              |
 |               047 °               |   |     024 °  45.120' E              |
-|          Variation 8.4 E          |   |      9 satellites   -58 dBm       |
+|          Variation 8.4 E          |   |           9 satellites            |
 +-----------------------------------+   +-----------------------------------+
+                                                              * = gear icon
 ```
 
 | Tab | Shows | Needs | Tab colour | LED |
@@ -72,6 +74,7 @@ Uptime   14 s                      Uptime   19 s
 | HDM | Magnetic heading | heading | Cyan | Blue |
 | HDG | Magnetic heading plus variation | heading and variation | White | White |
 | POS | Latitude, longitude and satellites used | position | Yellow | Yellow |
+| Info (gear) | Technical information | nothing | Green | Off |
 
 - **UI-4** HDM is selected at power-on. The selection is not remembered.
 - **UI-5** Headings are whole degrees, three digits, `000` to `359`. A value that rounds to 360
@@ -87,16 +90,21 @@ Uptime   14 s                      Uptime   19 s
 | No server connection | `Signal K: connecting to <server>` | Orange |
 | Tab has no fresh data | `Signal K: no heading data` (or `variation`, `position`) | Orange |
 | HDM or HDG, variation is fresh | `Variation 8.4 E` | Green |
-| POS, satellite count is fresh | `9 satellites   <signal> dBm` (`1 satellite`) | Green |
-| Otherwise | `<server>  <signal> dBm` | Green |
+| POS, satellite count is fresh | `9 satellites` (`1 satellite`) | Green |
+| Info | `ESP32-S3   240 MHz   16 MB` | Grey |
+| Otherwise | `<server>` | Green |
 
 - **UI-9** On HDG, a missing heading is reported before a missing variation.
-- **UI-10** Signal strength in the bottom line is re-read at most every 10 seconds.
+- **UI-10** The info tab reads all its values together once a second, and only while it is shown.
+  Its values stay on screen without WiFi or a server; those that need WiFi show `---`.
 - **UI-11** The screen is redrawn only when the tab, value or bottom line changes.
+- **UI-12** The info tab counts messages and lost server connections from power-on, whichever tab is
+  shown. The rate is the average of the last 5 complete seconds. The
+  [info tab design](2026-12-30-info-tab-design.md) defines each value.
 
 ### 2.3 Button
 
-- **BTN-1** Pressing BOOT selects the next tab, wrapping after POS, and changes the LED to match.
+- **BTN-1** Pressing BOOT selects the next tab, wrapping after the info tab, and changes the LED to match.
 - **BTN-2** It acts on press, not release. One press advances one tab however long it is held;
   contact bounce is ignored until 30 ms after the last edge.
 - **BTN-3** It also works during startup: the LED changes at once and the tab is selected when the
@@ -182,7 +190,8 @@ them.
 
 ## 6. Software design
 
-One application file, `src/main.cpp`, plus display wiring in `include/display.h`.
+One application file, `src/main.cpp`, plus display wiring in `include/display.h` and counting and
+formatting for the info tab in `include/stats.h`.
 
 ```
 button interrupt ---+
@@ -243,7 +252,7 @@ A manual pass covering the main behaviour. Not run for this document.
 | --- | --- | --- | --- |
 | 1 | Power the board before the access point | Attempts count up, then it connects unaided | UI-2, NET-1 |
 | 2 | Leave `SIGNALK_HOST` empty | Server is found, HDM appears | NET-5, NET-7 |
-| 3 | Press BOOT four times, once with a long hold | HDG, POS, HDM, HDG; LED follows | BTN-1, BTN-2 |
+| 3 | Press BOOT five times, once with a long hold | HDG, POS, info, HDM, HDG; LED follows | BTN-1, BTN-2 |
 | 4 | Compare all tabs with the server's data browser | Values match; HDG = HDM + variation | UI-5, UI-6, DAT-6 |
 | 5 | Stop the heading source only | HDM and HDG show `---` within about 5 s, POS keeps working | DAT-2, DAT-3 |
 | 6 | Stop the variation source only | HDG shows `---` within about 60 s, HDM keeps working | DAT-2, UI-8 |
@@ -251,3 +260,4 @@ A manual pass covering the main behaviour. Not run for this document.
 | 8 | Restart the access point | WiFi message, then recovery | NET-2 |
 | 9 | Build with an empty `WIFI_SSID` | Network list | SCN-1 |
 | 10 | Compare the POS satellite count with the data browser, then stop that source only | Count matches; within about 5 s the server address replaces it | DAT-9, UI-8 |
+| 11 | Open the info tab, then restart the Signal K server | Values change every second; Drops rises by one | UI-10, UI-12 |

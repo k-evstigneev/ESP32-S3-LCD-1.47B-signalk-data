@@ -16,10 +16,23 @@ board's LED changes colour with it.
 | HDM | Magnetic heading | `navigation.headingMagnetic` | Blue |
 | HDG | True heading: magnetic heading corrected for variation | the above and `navigation.magneticVariation` | White |
 | POS | Position in degrees and decimal minutes, and the number of satellites used | `navigation.position` and `navigation.gnss.satellites` | Yellow |
+| Gear | Live technical information, refreshed every second | | Off |
 
-The bottom line shows the magnetic variation on HDM and HDG, and the number of satellites and WiFi
-signal on POS. Without variation data on HDM, or a satellite count on POS, it shows the server
-address and WiFi signal. If something is wrong, it says what is missing instead.
+The bottom line shows the magnetic variation on HDM and HDG, and the number of satellites on
+POS. Without variation data on HDM, or a satellite count on POS, it shows the server address. If
+something is wrong, it says what is missing instead.
+
+The gear tab shows:
+
+| Value | Meaning |
+| --- | --- |
+| Updates, Total | Signal K data messages per second (average of the last 5 seconds) and since power-on |
+| Uptime | Time since power-on |
+| Drops | Server connections lost since power-on |
+| Signal, Channel | WiFi signal strength and channel |
+| Chip | Temperature inside the chip, which is warmer than the air around it |
+| Memory | Free share of the chip's internal memory |
+| Server | Signal K server address |
 
 Old data is never left on screen: a heading or position older than 5 seconds, or a variation older
 than 60 seconds, is replaced by `---`. A satellite count older than 5 seconds is removed. HDM keeps
@@ -78,6 +91,7 @@ behaviour, internal design, pins and known gaps.
 | --- | --- |
 | `src/main.cpp` | The application |
 | `include/display.h` | Display pins and settings |
+| `include/stats.h` | Message rate and uptime formatting for the gear tab |
 | `include/secrets.example.h` | Settings template |
 | `docs/superpowers/specs/2026-12-30-signalk-display-design.md` | Specification |
 | `lib/esp_websocket_client/` | Unmodified copy of Espressif's WebSocket client 1.9.0 |

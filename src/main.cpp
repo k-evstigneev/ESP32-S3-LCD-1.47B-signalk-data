@@ -2,10 +2,12 @@
 #include <ArduinoJson.h>
 #include <ESPmDNS.h>
 #include <WiFi.h>
+#include <esp_timer.h>
 #include <esp_websocket_client.h>
 
 #include "display.h"
 #include "secrets.h"
+#include "stats.h"
 
 static const char *HEADING_PATH = "navigation.headingMagnetic";
 static const char *VARIATION_PATH = "navigation.magneticVariation";
@@ -18,15 +20,15 @@ static const uint32_t STALE_MS = 5000;
 static const uint32_t VARIATION_STALE_MS = 60000;  // published every 10 s and changes slowly
 static const uint32_t SERVER_RETRY_MS = 2000;
 static const uint32_t SERVER_TIMEOUT_MS = 15000;
-static const uint32_t RSSI_REFRESH_MS = 10000;
+static const uint32_t INFO_REFRESH_MS = 1000;
 static const size_t MAX_MESSAGE = 8192;
 static const uint32_t WIFI_RETRY_MS = 8000;
 
-enum Mode { MODE_HEADING, MODE_HEADING_TRUE, MODE_POSITION, MODE_COUNT };
+enum Mode { MODE_HEADING, MODE_HEADING_TRUE, MODE_POSITION, MODE_INFO, MODE_COUNT };
 static int mode = MODE_HEADING;
 
 static const struct { const char *label; uint16_t color; } TABS[MODE_COUNT] = {
-    {"HDM", TFT_CYAN}, {"HDG", TFT_WHITE}, {"POS", TFT_YELLOW}};
+    {"HDM", TFT_CYAN}, {"HDG", TFT_WHITE}, {"POS", TFT_YELLOW}, {nullptr, TFT_GREEN}};  // info has a gear
 
 // Interrupts and other tasks only post events; all state below belongs to the main task,
 // which sleeps until an event arrives or a deadline passes.
@@ -54,6 +56,7 @@ struct Deadline {
   }
 };
 static Deadline wifiRetry, serverRetry, debounce;
+static Deadline infoRefresh;  // only armed while the info tab is shown
 
 static Display lcd;
 static LGFX_Sprite canvas(&lcd);
@@ -86,6 +89,19 @@ static uint32_t positionAt = 0;
 static bool haveSatellites = false;
 static int satellites = 0;
 static uint32_t satellitesAt = 0;
+
+static MessageRate messages;
+static uint32_t drops = 0;  // established server connections lost
+
+// What the info tab shows, read once a second so that arriving data doesn't make it flicker
+static struct {
+  String updates, total, uptime, drops, signal, channel, chip, memory, server;
+} info;
+
+// Unlike millis(), doesn't wrap after 49.7 days
+static uint32_t uptimeSeconds() {
+  return esp_timer_get_time() / 1000000;
+}
 
 static void postEvent(EventType type, uint32_t value = 0, char *text = nullptr) {
   Event event = {type, value, text};
@@ -186,6 +202,8 @@ static void handleDelta(const char *text) {
     Serial.println("[signalk] invalid JSON");
     return;
   }
+  if (!doc["updates"].is<JsonArray>()) return;  // the server's greeting
+  messages.add(uptimeSeconds());
   for (JsonObject update : doc["updates"].as<JsonArray>()) {
     for (JsonObject v : update["values"].as<JsonArray>()) {
       if (v["path"] == HEADING_PATH) handleHeading(v["value"]);
@@ -230,6 +248,7 @@ static void onWsEvent(void *arg, esp_event_base_t, int32_t id, void *data) {
 }
 
 static void stopServer() {
+  if (wsConnected) drops++;
   if (ws) esp_websocket_client_destroy(ws);
   ws = nullptr;
   wsConnected = false;
@@ -296,6 +315,7 @@ static void setMode(int newMode) {
     case MODE_HEADING:      rgbLedWrite(LED_PIN, 0, 0, 40); break;    // blue
     case MODE_HEADING_TRUE: rgbLedWrite(LED_PIN, 30, 30, 30); break;  // white
     case MODE_POSITION:     rgbLedWrite(LED_PIN, 40, 40, 0); break;   // yellow
+    case MODE_INFO:         rgbLedWrite(LED_PIN, 0, 0, 0); break;
   }
 }
 
@@ -326,20 +346,36 @@ static String formatHeading(float degrees) {
   return text;
 }
 
+// 19 pixels across
+static void drawGear(int cx, int cy, uint16_t color, uint16_t background) {
+  for (int i = 0; i < 8; i++) {
+    const float angle = i * PI / 4;
+    canvas.drawWideLine(cx, cy, cx + lroundf(8 * cosf(angle)), cy + lroundf(8 * sinf(angle)), 1.5f, color);
+  }
+  canvas.fillSmoothCircle(cx, cy, 6, color);
+  canvas.fillSmoothCircle(cx, cy, 3, background);
+}
+
 // Flat panes: the active one merges with the content below, the others recede
 static void drawTabs() {
   const int height = 28;
+  const int infoWidth = 38;  // the gear and 10 pixels on each side
+  const int textWidth = (canvas.width() - infoWidth) / MODE_INFO;
   const uint16_t inactive = canvas.color565(40, 44, 52);
   canvas.setTextDatum(middle_center);
   for (int i = 0; i < MODE_COUNT; i++) {
-    const int x = i * canvas.width() / MODE_COUNT;
-    const int width = (i + 1) * canvas.width() / MODE_COUNT - x;
+    const int x = i * textWidth;
+    const int width = i == MODE_INFO ? canvas.width() - x : textWidth;
     if (i == mode) {
       canvas.fillRect(x, 0, width, 3, TABS[i].color);
       canvas.setTextColor(TABS[i].color);
     } else {
       canvas.fillRect(x, 0, width, height, inactive);
       canvas.setTextColor(TFT_LIGHTGREY);
+    }
+    if (i == MODE_INFO) {
+      drawGear(x + width / 2, height / 2 + 1, i == mode ? TABS[i].color : TFT_LIGHTGREY, i == mode ? TFT_BLACK : inactive);
+      continue;
     }
     canvas.drawString(TABS[i].label, x + width / 2, height / 2 + 1, &fonts::FreeSansBold9pt7b);
   }
@@ -382,6 +418,49 @@ static void drawPosition(bool fresh) {
   drawCoordinate(longitude, 3, longitude < 0 ? 'W' : 'E', 92);
 }
 
+static void readInfo() {
+  const uint32_t now = uptimeSeconds();
+  char uptime[16];
+  formatUptime(now, uptime, sizeof(uptime));
+  const float celsius = temperatureRead();
+  info.updates = String(messages.perSecond(now)) + " /s";
+  info.total = String(messages.total);
+  info.uptime = uptime;
+  info.drops = String(drops);
+  info.signal = online ? String(WiFi.RSSI()) + " dBm" : String("---");
+  info.channel = online ? String(WiFi.channel()) : String("---");
+  info.chip = isnan(celsius) ? String("---") : String(lroundf(celsius));
+  info.memory = String(ESP.getFreeHeap() * 100ULL / ESP.getHeapSize()) + "% free";
+  info.server = serverHost.isEmpty() ? String("---") : serverHost;
+}
+
+// Returns where the value ends
+static int drawInfoItem(int column, int row, const char *label, const String &value) {
+  const int x = column ? 162 : 10;
+  const int y = 36 + row * 22;
+  canvas.setTextDatum(top_left);
+  canvas.setTextColor(TFT_DARKGREY);
+  canvas.drawString(label, x, y, &fonts::FreeSans9pt7b);
+  canvas.setTextColor(TFT_WHITE);
+  return x + 74 + canvas.drawString(value, x + 74, y, &fonts::FreeSans9pt7b);
+}
+
+static void drawInfo() {
+  drawInfoItem(0, 0, "Updates", info.updates);
+  drawInfoItem(0, 1, "Total", info.total);
+  drawInfoItem(0, 2, "Uptime", info.uptime);
+  drawInfoItem(0, 3, "Drops", info.drops);
+  drawInfoItem(0, 4, "Server", info.server);
+  drawInfoItem(1, 0, "Signal", info.signal);
+  drawInfoItem(1, 1, "Channel", info.channel);
+  const int end = drawInfoItem(1, 2, "Chip", info.chip);
+  if (info.chip != "---") {  // the font has no degree sign
+    canvas.drawCircle(end + 4, 36 + 2 * 22 + 4, 2, TFT_WHITE);
+    canvas.drawString("C", end + 9, 36 + 2 * 22, &fonts::FreeSans9pt7b);
+  }
+  drawInfoItem(1, 3, "Memory", info.memory);
+}
+
 static void drawSplashRow(int row, const char *label, const String &value) {
   const int y = 48 + row * 24;
   canvas.setTextDatum(top_left);
@@ -417,16 +496,6 @@ static uint32_t freshFor(bool have, uint32_t at, uint32_t maxAge) {
   return wsConnected && have && age < maxAge ? maxAge - age : 0;
 }
 
-static int currentRssi() {
-  static int rssi = 0;
-  static uint32_t readAt = 0;
-  if (!rssi || millis() - readAt > RSSI_REFRESH_MS) {
-    rssi = WiFi.RSSI();
-    readAt = millis();
-  }
-  return rssi;
-}
-
 static void draw() {
   if (starting) {
     drawSplash();
@@ -447,7 +516,22 @@ static void draw() {
     missing = "position";
     value = String(toMilliMinutes(latitude)) + "," + toMilliMinutes(longitude);
   }
-  if (mode != MODE_POSITION) value = formatHeading(headingDeg + (mode == MODE_HEADING_TRUE ? variationDeg : 0));
+  if (mode == MODE_INFO) {
+    if (!infoRefresh.armed || infoRefresh.expired()) {
+      readInfo();
+      infoRefresh.in(INFO_REFRESH_MS - millis() % INFO_REFRESH_MS);  // in step with the uptime
+    }
+    fresh = true;
+    for (const String &item : {info.updates, info.total, info.uptime, info.drops, info.signal, info.channel,
+                               info.chip, info.memory, info.server}) {
+      value += item + ",";
+    }
+  } else {
+    infoRefresh.clear();
+  }
+  if (mode == MODE_HEADING || mode == MODE_HEADING_TRUE) {
+    value = formatHeading(headingDeg + (mode == MODE_HEADING_TRUE ? variationDeg : 0));
+  }
   if (!fresh) value = "---";
 
   String status;
@@ -458,14 +542,18 @@ static void draw() {
     status = "Signal K: connecting to " + serverHost;
   } else if (!fresh) {
     status = String("Signal K: no ") + missing + " data";
+  } else if (mode == MODE_INFO) {
+    status = String(ESP.getChipModel()) + "   " + ESP.getCpuFreqMHz() + " MHz   " +
+             ESP.getFlashChipSize() / (1024 * 1024) + " MB";
+    color = TFT_LIGHTGREY;
   } else if (mode != MODE_POSITION && variationFresh) {
     status = "Variation " + String(fabsf(variationDeg), 1) + (variationDeg < 0 ? " W" : " E");
     color = TFT_GREEN;
   } else if (mode == MODE_POSITION && freshFor(haveSatellites, satellitesAt, STALE_MS) > 0) {
-    status = String(satellites) + (satellites == 1 ? " satellite   " : " satellites   ") + currentRssi() + " dBm";
+    status = String(satellites) + (satellites == 1 ? " satellite" : " satellites");
     color = TFT_GREEN;
   } else {
-    status = serverHost + "  " + currentRssi() + " dBm";
+    status = serverHost;
     color = TFT_GREEN;
   }
   // Most updates don't change what is shown
@@ -482,6 +570,7 @@ static void draw() {
     case MODE_HEADING:      drawHeading(value, fresh); break;
     case MODE_HEADING_TRUE: drawHeading(value, fresh); break;
     case MODE_POSITION:     drawPosition(fresh); break;
+    case MODE_INFO:         drawInfo(); break;
   }
   canvas.setTextColor(color);
   canvas.setTextDatum(bottom_center);
@@ -583,6 +672,7 @@ static void handleEvent(const Event &event) {
 // Time until something changes without an event: a retry, or a reading going stale
 static TickType_t timeToNextDeadline() {
   uint32_t wait = min(min(wifiRetry.remaining(), serverRetry.remaining()), debounce.remaining());
+  wait = min(wait, infoRefresh.remaining());
   for (uint32_t left : {freshFor(haveHeading, headingAt, STALE_MS), freshFor(havePosition, positionAt, STALE_MS),
                         freshFor(haveVariation, variationAt, VARIATION_STALE_MS),
                         freshFor(haveSatellites, satellitesAt, STALE_MS)}) {

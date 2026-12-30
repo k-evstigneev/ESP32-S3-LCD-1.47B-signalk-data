@@ -1,6 +1,6 @@
 # Info tab: design
 
-Status: waiting for approval. Items marked *(call)* were chosen by Claude, not requested.
+Status: approved and built. Items marked *(call)* were chosen by Claude, not requested.
 
 ## Why
 
