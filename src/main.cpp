@@ -437,16 +437,17 @@ static void readInfo() {
 // Returns where the value ends
 static int drawInfoItem(int column, int row, const char *label, const String &value) {
   const int x = column ? 162 : 10;
+  const int valueX = x + (column ? 74 : 62);  // the total needs room to grow
   const int y = 36 + row * 22;
   canvas.setTextDatum(top_left);
   canvas.setTextColor(TFT_DARKGREY);
   canvas.drawString(label, x, y, &fonts::FreeSans9pt7b);
   canvas.setTextColor(TFT_WHITE);
-  return x + 74 + canvas.drawString(value, x + 74, y, &fonts::FreeSans9pt7b);
+  return valueX + canvas.drawString(value, valueX, y, &fonts::FreeSans9pt7b);
 }
 
 static void drawInfo() {
-  drawInfoItem(0, 0, "Updates", info.updates);
+  drawInfoItem(0, 0, "Upd", info.updates);
   drawInfoItem(0, 1, "Total", info.total);
   drawInfoItem(0, 2, "Uptime", info.uptime);
   drawInfoItem(0, 3, "Drops", info.drops);

@@ -26,7 +26,7 @@ The gear tab shows:
 
 | Value | Meaning |
 | --- | --- |
-| Updates, Total | Signal K data messages per second (average of the last 5 seconds) and since power-on |
+| Upd, Total | Signal K data messages per second (average of the last 5 seconds) and since power-on |
 | Uptime | Time since power-on |
 | Drops | Server connections lost since power-on |
 | Signal, Channel | WiFi signal strength and channel |

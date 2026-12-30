@@ -19,7 +19,7 @@ read.
 
 ```
 |    HDM     |    HDG     |    POS     | ⚙ |
-|  Updates  4 /s        Signal   -58 dBm   |
+|  Upd      4 /s        Signal   -58 dBm   |
 |  Total    18240       Channel  6         |
 |  Uptime   1h 16m      Chip     47 °C     |
 |  Drops    0           Memory   82% free  |
@@ -35,7 +35,7 @@ read.
 
 | Value | Meaning |
 | --- | --- |
-| Updates | Signal K data messages per second, averaged over the last 5 seconds so it is steady *(call)* |
+| Upd | Signal K updates: data messages per second, averaged over the last 5 seconds so it is steady *(call)* |
 | Total | Data messages received since power-on |
 | Uptime | Time since power-on: `16m 05s`, `1h 16m` or `3d 4h` *(call)*. Must not wrap after 49.7 days |
 | Drops | Established server connections lost since power-on, including those lost with WiFi |
@@ -76,7 +76,7 @@ The project has no automated tests, so: build, flash, read the log, then look at
 
 1. BOOT cycles through all four tabs. The labels and gear are centred, and the LED is off on info.
 2. The numbers change about once a second without flicker, and nothing overlaps.
-3. Stop the Signal K server: orange message, Updates falls to 0, Drops rises by one, uptime runs on.
+3. Stop the Signal K server: orange message, Upd falls to 0, Drops rises by one, uptime runs on.
 4. Turn off WiFi: Signal and Channel show `---`, then everything recovers.
 5. HDM, HDG and POS show no WiFi signal.
 
