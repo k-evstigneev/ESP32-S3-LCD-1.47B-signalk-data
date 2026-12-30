@@ -1,0 +1,16 @@
+# Build output; contains the WiFi password
+.pio/
+*.bin
+*.elf
+
+# WiFi password
+include/secrets.h
+.env*
+
+# Flash dumps may contain credentials
+firmware-backup/
+
+# Local
+.vscode/
+.DS_Store
+board-info.txt

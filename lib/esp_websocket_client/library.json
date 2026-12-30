@@ -1,0 +1,8 @@
+{
+  "name": "esp_websocket_client",
+  "version": "1.9.0",
+  "description": "Unmodified copy of espressif/esp_websocket_client from components.espressif.com, which is not packaged for PlatformIO",
+  "license": "Apache-2.0",
+  "frameworks": ["arduino"],
+  "platforms": ["espressif32"]
+}

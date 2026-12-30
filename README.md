@@ -1,0 +1,103 @@
+# Signal K display for the Waveshare ESP32-S3-LCD-1.47B
+
+A small WiFi instrument for a boat. It joins your network, reads navigation data from a
+[Signal K](https://signalk.org) server and shows it on the board's 1.47" screen.
+
+It was built for a Raspberry Pi running OpenPlotter, with the Pi acting as both the WiFi access
+point and the Signal K server.
+
+## Screens
+
+Tabs along the top show all the screens. Press the **BOOT** button to go to the next one; the
+board's LED changes colour with it.
+
+| Tab | Shows | Signal K path | LED |
+| --- | --- | --- | --- |
+| HDM | Magnetic heading | `navigation.headingMagnetic` | Blue |
+| HDG | True heading: magnetic heading corrected for variation | the above and `navigation.magneticVariation` | White |
+| POS | Position in degrees and decimal minutes | `navigation.position` | Yellow |
+
+The bottom line shows the magnetic variation on HDM and HDG, and the server address and WiFi signal
+on POS. If something is wrong, it says what is missing instead.
+
+Old data is never left on screen: a heading or position older than 5 seconds, or a variation older
+than 60 seconds, is replaced by `---`. HDM keeps working without variation.
+
+While starting, the display shows WiFi, server and uptime details until it reaches Signal K.
+
+> This is a hobby project. Don't rely on it as your only means of navigation.
+
+## What you need
+
+- Waveshare **ESP32-S3-LCD-1.47B** (16 MB flash, 8 MB PSRAM). On the version without the "B" the
+  backlight is on another pin: change `pin_bl` in `include/display.h` from 46 to 48. That version
+  has not been tested.
+- [PlatformIO](https://platformio.org)
+- A Signal K server that allows reading without a login
+
+## Setup
+
+1. Create your settings file:
+
+   ```sh
+   cp include/secrets.example.h include/secrets.h
+   ```
+
+2. Fill in `include/secrets.h`:
+
+   | Setting | Meaning |
+   | --- | --- |
+   | `WIFI_SSID`, `WIFI_PASSWORD` | Your WiFi network. With an empty SSID the board only lists nearby networks, as a hardware test. |
+   | `SIGNALK_HOST` | Server address. Leave empty to find it automatically by mDNS, then try the WiFi gateway. |
+   | `SIGNALK_PORT` | Server port, normally 3000 |
+
+3. Connect the board by USB, then build, flash and watch the log:
+
+   ```sh
+   pio run -t upload
+   pio device monitor
+   ```
+
+Flashing replaces the firmware that came with the board. To keep a copy, read it out first with
+`esptool`.
+
+### Keep your password private
+
+`include/secrets.h` is ignored by git. The password is also compiled into the firmware, so don't
+share built `.bin` files or flash dumps from a configured board.
+
+## How it works
+
+The app is event-driven. The button interrupt, WiFi, the WebSocket client and the server lookup only
+post events to a queue. The main task sleeps until an event arrives or a deadline passes, such as a
+reconnect or a reading going stale, and redraws only when something visible has changed. It
+reconnects by itself after losing WiFi or the server.
+
+| Path | Contents |
+| --- | --- |
+| `src/main.cpp` | The application |
+| `include/display.h` | Display pins and settings |
+| `include/secrets.example.h` | Settings template |
+| `lib/esp_websocket_client/` | Unmodified copy of Espressif's WebSocket client 1.9.0 |
+
+### Pins
+
+| Function | GPIO |
+| --- | --- |
+| LCD MOSI / SCLK / CS / DC / RST | 45 / 40 / 42 / 41 / 39 |
+| LCD backlight | 46 |
+| RGB LED | 38 |
+| BOOT button | 0 |
+
+### WiFi notes
+
+- Transmit power is limited to 8.5 dBm, because the board could not connect at full power close to
+  the access point. If range is a problem, raise it in `connectWifi()`.
+- WPA networks are accepted as well as WPA2, because the OpenPlotter access point used here only
+  offers WPA.
+
+## Third-party code
+
+`lib/esp_websocket_client` is by Espressif Systems, under the Apache License 2.0 (see the `LICENSE`
+file there). PlatformIO downloads [LovyanGFX](https://github.com/lovyan03/LovyanGFX) and
+[ArduinoJson](https://arduinojson.org) when building.
