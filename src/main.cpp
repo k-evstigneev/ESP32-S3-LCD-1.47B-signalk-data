@@ -1,10 +1,12 @@
 #include <Arduino.h>
 #include <ArduinoJson.h>
 #include <ESPmDNS.h>
+#include <Preferences.h>
 #include <WiFi.h>
 #include <esp_timer.h>
 #include <esp_websocket_client.h>
 
+#include "button.h"
 #include "display.h"
 #include "secrets.h"
 #include "stats.h"
@@ -60,6 +62,12 @@ static Deadline infoRefresh;  // only armed while the info tab is shown
 
 static Display lcd;
 static LGFX_Sprite canvas(&lcd);
+
+static ButtonLogic button;
+static Preferences preferences;
+static int brightness = DEFAULT_BRIGHTNESS;  // percent, for the backlight and the LED
+static int savedBrightness = DEFAULT_BRIGHTNESS;
+static bool adjusting = false;  // the button is being held to change the brightness
 
 static bool starting = true;  // until the first Signal K connection
 static int wifiAttempts = 0;
@@ -308,15 +316,32 @@ static void serverDown() {
   serverRetry.in(SERVER_RETRY_MS);
 }
 
-static void setMode(int newMode) {
-  mode = newMode;
+// The colours below are for the default brightness
+static void setLed(int red, int green, int blue) {
+  const auto dim = [](int value) { return (value * brightness + DEFAULT_BRIGHTNESS / 2) / DEFAULT_BRIGHTNESS; };
+  rgbLedWrite(LED_PIN, dim(red), dim(green), dim(blue));
+}
+
+static void updateLed() {
   // Colours with equal red and green, as the LED's red/green order is undocumented
   switch (mode) {
-    case MODE_HEADING:      rgbLedWrite(LED_PIN, 0, 0, 40); break;    // blue
-    case MODE_HEADING_TRUE: rgbLedWrite(LED_PIN, 30, 30, 30); break;  // white
-    case MODE_POSITION:     rgbLedWrite(LED_PIN, 40, 40, 0); break;   // yellow
-    case MODE_INFO:         rgbLedWrite(LED_PIN, 0, 0, 0); break;
+    case MODE_HEADING:      setLed(0, 0, 40); break;    // blue
+    case MODE_HEADING_TRUE: setLed(30, 30, 30); break;  // white
+    case MODE_POSITION:     setLed(40, 40, 0); break;   // yellow
+    case MODE_INFO:         setLed(0, 0, 0); break;
   }
+}
+
+static void setMode(int newMode) {
+  mode = newMode;
+  updateLed();
+}
+
+static void setBrightness(int percent) {
+  brightness = percent;
+  lcd.setBrightness(brightness * 255 / 100);
+  updateLed();
+  Serial.printf("[display] brightness %d%%\n", brightness);
 }
 
 static volatile bool buttonPosted = false;
@@ -329,15 +354,25 @@ static void IRAM_ATTR onButtonEdge() {
   portYIELD_FROM_ISR(wake);
 }
 
-// Reacts to the first contact, then ignores the button until it has settled
+// A short press selects the next tab, holding cycles the brightness
 static void handleButton(bool settled) {
-  static bool pressed = false;
-  const bool down = digitalRead(BUTTON_PIN) == LOW;
-  if (down && !pressed) {
-    pressed = true;
-    setMode((mode + 1) % MODE_COUNT);
+  switch (button.update(digitalRead(BUTTON_PIN) == LOW, settled, millis())) {
+    case ButtonLogic::Action::SHORT_PRESS:
+      setMode((mode + 1) % MODE_COUNT);
+      break;
+    case ButtonLogic::Action::STEP:
+      adjusting = true;
+      setBrightness(nextBrightness(brightness));
+      break;
+    case ButtonLogic::Action::HOLD_END:
+      adjusting = false;
+      if (brightness != savedBrightness && preferences.putInt("brightness", brightness)) {
+        savedBrightness = brightness;
+      }
+      break;
+    case ButtonLogic::Action::NONE:
+      break;
   }
-  if (settled) pressed = down;
 }
 
 static String formatHeading(float degrees) {
@@ -557,6 +592,10 @@ static void draw() {
     status = serverHost;
     color = TFT_GREEN;
   }
+  if (adjusting) {
+    status = "Brightness " + String(brightness) + "%";
+    color = TFT_WHITE;
+  }
   // Most updates don't change what is shown
   static String shown;
   String view = String(mode) + "|" + value + "|" + status;
@@ -586,11 +625,12 @@ void setup() {
 
   events = xQueueCreate(32, sizeof(Event));
   pinMode(BUTTON_PIN, INPUT_PULLUP);
-  setMode(MODE_HEADING);
+  preferences.begin("display");
+  savedBrightness = validBrightness(preferences.getInt("brightness", DEFAULT_BRIGHTNESS));
+  setBrightness(savedBrightness);  // before init(), which turns on the backlight
 
   bool lcdOk = lcd.init();
   lcd.setRotation(1);
-  lcd.setBrightness(180);
   canvas.setColorDepth(16);
   canvas.setPsram(true);
   bool canvasOk = canvas.createSprite(lcd.width(), lcd.height()) != nullptr;
@@ -673,7 +713,7 @@ static void handleEvent(const Event &event) {
 // Time until something changes without an event: a retry, or a reading going stale
 static TickType_t timeToNextDeadline() {
   uint32_t wait = min(min(wifiRetry.remaining(), serverRetry.remaining()), debounce.remaining());
-  wait = min(wait, infoRefresh.remaining());
+  wait = min(min(wait, infoRefresh.remaining()), button.wait(millis()));
   for (uint32_t left : {freshFor(haveHeading, headingAt, STALE_MS), freshFor(havePosition, positionAt, STALE_MS),
                         freshFor(haveVariation, variationAt, VARIATION_STALE_MS),
                         freshFor(haveSatellites, satellitesAt, STALE_MS)}) {
@@ -693,6 +733,7 @@ void loop() {
   Event event;
   if (xQueueReceive(events, &event, timeToNextDeadline()) == pdTRUE) handleEvent(event);
   if (debounce.expired()) handleButton(true);
+  if (button.wait(millis()) == 0) handleButton(false);
   if (wifiRetry.expired()) retryWifi();
   if (serverRetry.expired()) {
     if (ws) {

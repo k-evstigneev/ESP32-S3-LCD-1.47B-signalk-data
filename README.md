@@ -8,8 +8,12 @@ point and the Signal K server.
 
 ## Screens
 
-Tabs along the top show all the screens. Press the **BOOT** button to go to the next one; the
-board's LED changes colour with it.
+Tabs along the top show all the screens. Press the **BOOT** button briefly to go to the next one;
+the board's LED changes colour with it.
+
+Hold the button to change the brightness of the screen and LED. It steps through 10, 40, 70 and 100%
+until you let go, and is remembered after a restart. Don't hold the button while switching the board
+on: that starts its firmware-loading mode.
 
 | Tab | Shows | Signal K path | LED |
 | --- | --- | --- | --- |
@@ -91,6 +95,7 @@ behaviour, internal design, pins and known gaps.
 | --- | --- |
 | `src/main.cpp` | The application |
 | `include/display.h` | Display pins and settings |
+| `include/button.h` | Short press and hold detection, brightness levels |
 | `include/stats.h` | Message rate and uptime formatting for the gear tab |
 | `include/secrets.example.h` | Settings template |
 | `docs/superpowers/specs/2026-12-30-signalk-display-design.md` | Specification |

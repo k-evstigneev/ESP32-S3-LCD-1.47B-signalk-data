@@ -2,7 +2,7 @@
 
 | | |
 | --- | --- |
-| Status | Describes what exists: commit `9543edd` (2026-12-30) plus the satellite count on POS and the [info tab](2026-12-30-info-tab-design.md) |
+| Status | Describes what exists: commit `9543edd` (2026-12-30) plus the satellite count on POS the [info tab](2026-12-30-info-tab-design.md) and [hold to dim](2026-12-30-hold-to-dim-design.md) |
 | Hardware | Waveshare ESP32-S3-LCD-1.47B |
 | Basis | Source code, README and a successful build. Behaviour was not re-tested on the board for this document. |
 
@@ -30,12 +30,13 @@ the WiFi access point and the Signal K server.
 - Being the only means of navigation.
 - Sending data to Signal K. The device sends only its subscription.
 - Servers that require a login or an encrypted connection.
-- Changing settings on the device. Settings are compiled in.
-- Updating over WiFi, battery operation, sleep modes, or dimming.
+- Changing settings on the device, except brightness. Other settings are compiled in.
+- Updating over WiFi, battery operation, sleep modes, or automatic dimming.
 
 ## 2. User interface
 
-The screen is used in landscape, 320 x 172 pixels. Backlight is fixed at 180 of 255.
+The screen is used in landscape, 320 x 172 pixels. The backlight is
+10, 40, 70 or 100%, initially 70% (BTN-4).
 
 ### 2.1 Startup screen
 
@@ -86,6 +87,7 @@ Uptime   14 s                      Uptime   19 s
 
 | Condition | Text | Colour |
 | --- | --- | --- |
+| Button held to change brightness | `Brightness 40%` | White |
 | No WiFi | `WiFi: connecting to <ssid>` | Orange |
 | No server connection | `Signal K: connecting to <server>` | Orange |
 | Tab has no fresh data | `Signal K: no heading data` (or `variation`, `position`) | Orange |
@@ -104,11 +106,16 @@ Uptime   14 s                      Uptime   19 s
 
 ### 2.3 Button
 
-- **BTN-1** Pressing BOOT selects the next tab, wrapping after the info tab, and changes the LED to match.
-- **BTN-2** It acts on press, not release. One press advances one tab however long it is held;
-  contact bounce is ignored until 30 ms after the last edge.
+- **BTN-1** Pressing BOOT briefly selects the next tab, wrapping after the info tab, and
+  changes the LED to match.
+- **BTN-2** A press shorter than 0.7 s acts on release, once the contact has been steady for 30 ms.
+  One press advances one tab; contact bounce is ignored.
 - **BTN-3** It also works during startup: the LED changes at once and the tab is selected when the
   data screens appear.
+- **BTN-4** Holding BOOT steps the brightness of the screen and LED after 0.7 s and then every 0.8 s:
+  70, 100, 10, 40, 70% and so on. Letting go keeps the level and never changes the tab.
+- **BTN-5** The level is saved on release if it changed, and applied before the first image after a
+  restart. 70% is used if nothing valid is saved.
 
 ### 2.4 WiFi scan mode
 
@@ -191,14 +198,14 @@ them.
 ## 6. Software design
 
 One application file, `src/main.cpp`, plus display wiring in `include/display.h` and counting and
-formatting for the info tab in `include/stats.h`.
+formatting for the info tab in `include/stats.h`, and button timing in `include/button.h`.
 
 ```
 button interrupt ---+
 WiFi callbacks -----+--> queue --> main task --> state --> draw --> screen
 WebSocket task -----+   (32)       (owns all state)
 mDNS lookup task ---+                ^
-                                     +-- deadlines: retries, debounce, data going stale
+                                     +-- deadlines: retries, debounce, hold, data going stale
 ```
 
 - **SW-1** Only the main task changes application state or draws. Everything else posts events.
@@ -252,7 +259,7 @@ A manual pass covering the main behaviour. Not run for this document.
 | --- | --- | --- | --- |
 | 1 | Power the board before the access point | Attempts count up, then it connects unaided | UI-2, NET-1 |
 | 2 | Leave `SIGNALK_HOST` empty | Server is found, HDM appears | NET-5, NET-7 |
-| 3 | Press BOOT five times, once with a long hold | HDG, POS, info, HDM, HDG; LED follows | BTN-1, BTN-2 |
+| 3 | Press BOOT briefly five times | HDG, POS, info, HDM, HDG; LED follows | BTN-1, BTN-2 |
 | 4 | Compare all tabs with the server's data browser | Values match; HDG = HDM + variation | UI-5, UI-6, DAT-6 |
 | 5 | Stop the heading source only | HDM and HDG show `---` within about 5 s, POS keeps working | DAT-2, DAT-3 |
 | 6 | Stop the variation source only | HDG shows `---` within about 60 s, HDM keeps working | DAT-2, UI-8 |
@@ -261,3 +268,4 @@ A manual pass covering the main behaviour. Not run for this document.
 | 9 | Build with an empty `WIFI_SSID` | Network list | SCN-1 |
 | 10 | Compare the POS satellite count with the data browser, then stop that source only | Count matches; within about 5 s the server address replaces it | DAT-9, UI-8 |
 | 11 | Open the info tab, then restart the Signal K server | Values change every second; Drops rises by one | UI-10, UI-12 |
+| 12 | Hold BOOT through all levels, let go at another level, restart | Screen and LED step together, tab stays, level is kept | BTN-4, BTN-5 |
