@@ -18,7 +18,8 @@ board's LED changes colour with it.
 | POS | Position in degrees and decimal minutes | `navigation.position` | Yellow |
 
 The bottom line shows the magnetic variation on HDM and HDG, and the server address and WiFi signal
-on POS. If something is wrong, it says what is missing instead.
+on POS, or on HDM when there is no variation data. If something is wrong, it says what is missing
+instead.
 
 Old data is never left on screen: a heading or position older than 5 seconds, or a variation older
 than 60 seconds, is replaced by `---`. HDM keeps working without variation.
@@ -68,33 +69,22 @@ share built `.bin` files or flash dumps from a configured board.
 
 ## How it works
 
-The app is event-driven. The button interrupt, WiFi, the WebSocket client and the server lookup only
-post events to a queue. The main task sleeps until an event arrives or a deadline passes, such as a
-reconnect or a reading going stale, and redraws only when something visible has changed. It
-reconnects by itself after losing WiFi or the server.
+The app is event-driven and reconnects by itself after losing WiFi or the server. The
+[specification](docs/superpowers/specs/2026-12-30-signalk-display-design.md) describes its exact
+behaviour, internal design, pins and known gaps.
 
 | Path | Contents |
 | --- | --- |
 | `src/main.cpp` | The application |
 | `include/display.h` | Display pins and settings |
 | `include/secrets.example.h` | Settings template |
+| `docs/superpowers/specs/2026-12-30-signalk-display-design.md` | Specification |
 | `lib/esp_websocket_client/` | Unmodified copy of Espressif's WebSocket client 1.9.0 |
 
-### Pins
+### WiFi range
 
-| Function | GPIO |
-| --- | --- |
-| LCD MOSI / SCLK / CS / DC / RST | 45 / 40 / 42 / 41 / 39 |
-| LCD backlight | 46 |
-| RGB LED | 38 |
-| BOOT button | 0 |
-
-### WiFi notes
-
-- Transmit power is limited to 8.5 dBm, because the board could not connect at full power close to
-  the access point. If range is a problem, raise it in `connectWifi()`.
-- WPA networks are accepted as well as WPA2, because the OpenPlotter access point used here only
-  offers WPA.
+Transmit power is limited to 8.5 dBm, because the board could not connect at full power close to the
+access point. If range is a problem, raise it in `connectWifi()`.
 
 ## Third-party code
 
