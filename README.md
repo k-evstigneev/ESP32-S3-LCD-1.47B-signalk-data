@@ -56,9 +56,11 @@ While starting, the display shows WiFi, server and uptime details until it reach
 
 ## Setup
 
-1. Create your settings file:
+1. Get the code and create your settings file:
 
    ```sh
+   git clone https://github.com/k-evstigneev/ESP32-S3-LCD-1.47B-signalk-data.git
+   cd ESP32-S3-LCD-1.47B-signalk-data
    cp include/secrets.example.h include/secrets.h
    ```
 
@@ -70,20 +72,41 @@ While starting, the display shows WiFi, server and uptime details until it reach
    | `SIGNALK_HOST` | Server address. Leave empty to find it automatically by mDNS, then try the WiFi gateway. |
    | `SIGNALK_PORT` | Server port, normally 3000. A server found by mDNS is used on the port it advertises instead. |
 
-3. Connect the board by USB, then build, flash and watch the log:
-
-   ```sh
-   pio run -t upload
-   pio device monitor
-   ```
-
-Flashing replaces the firmware that came with the board. To keep a copy, read it out first with
-`esptool`.
-
 ### Keep your password private
 
 `include/secrets.h` is ignored by git. The password is also compiled into the firmware, so don't
 share built `.bin` files or flash dumps from a configured board.
+
+## Build and flash
+
+Install PlatformIO first: `brew install platformio` on a Mac, or see its
+[installation guide](https://docs.platformio.org/en/latest/core/installation/index.html). If you use
+its VS Code extension and `pio` is not found, add `~/.platformio/penv/bin` to your `PATH`.
+
+Run these in the project folder, with the board connected by USB:
+
+| To | Run |
+| --- | --- |
+| Build only, no board needed | `pio run` |
+| Build and flash | `pio run -t upload` |
+| Watch the log (Ctrl+C to quit) | `pio device monitor` |
+| Build, flash and watch the log | `pio run -t upload -t monitor` |
+| List connected boards | `pio device list` |
+| Delete the build output | `pio run -t clean` |
+
+The first build also downloads the compiler and libraries, so it needs internet access.
+
+- **Wrong port chosen:** add `--upload-port <port>`, using a port from `pio device list`.
+- **Board not found or flashing fails:** hold BOOT, press and release RESET, let go of BOOT, then
+  flash again. Press RESET afterwards if the screen stays blank.
+
+Flashing replaces the firmware that came with the board. To keep a copy, install
+[esptool](https://docs.espressif.com/projects/esptool/) and run this before the first flash:
+
+```sh
+mkdir -p firmware-backup
+esptool --chip esp32s3 read-flash 0 0x1000000 firmware-backup/original.bin
+```
 
 ## How it works
 
