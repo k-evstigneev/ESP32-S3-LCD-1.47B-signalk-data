@@ -179,11 +179,13 @@ mDNS: _signalk-ws._tcp --found--> use first result --> connect --> subscribe
   connection lost: wait 2 s, then try the same server   <----+
 ```
 
-- **NET-5** The address is `ws://<server>:<SIGNALK_PORT>/signalk/v1/stream?subscribe=none`.
+- **NET-5** The address is `ws://<server>:<port>/signalk/v1/stream?subscribe=none`. The port is
+  the advertised one for a server found by mDNS, and `SIGNALK_PORT` for a configured server or the
+  gateway.
 - **NET-6** A connection attempt is abandoned after 15 seconds at the latest.
 - **NET-7** If a discovered server never answers, the next attempt goes to the gateway, then back to
   mDNS, and so on. A configured `SIGNALK_HOST` is always the only server tried.
-- **NET-8** After a lost connection the same server is tried first. If that fails, NET-7 applies.
+- **NET-8** After a lost connection the same server and port are tried first. If that fails, NET-7 applies.
 - **NET-9** A silent server is detected by a ping every 10 seconds with a 5 second reply limit. Until
   then, DAT-2 already blanks heading and position after 5 seconds.
 
@@ -239,12 +241,11 @@ the app partition) and 52,920 bytes of static RAM (16.1%).
 
 ## 7. Known gaps
 
-Found by reading the code. None has been changed.
+Found by reading the code. G-2, about the port advertised by mDNS, has been fixed.
 
 | # | Gap | Effect |
 | --- | --- | --- |
 | G-1 | An empty server name is shown while searching again after startup | Bottom line reads `Signal K: connecting to ` with nothing after it |
-| G-2 | The port advertised by mDNS is ignored | A discovered server on a port other than `SIGNALK_PORT` is not reached |
 | G-3 | DAT-4 and DAT-7 together: a second source sending null headings or positions clears the good value | The value flickers to `---`. Variation is already protected (DAT-5) |
 | G-4 | Closing a connection waits for the WebSocket task to finish | The screen and button can freeze briefly while a failing connection is abandoned |
 | G-5 | Age is a 32-bit millisecond count, and stale values are kept in memory | A value unused for 49.7 days could look fresh again for its limit (5 or 60 s), if the board stays on and connected |
@@ -269,3 +270,4 @@ A manual pass covering the main behaviour. Not run for this document.
 | 10 | Compare the POS satellite count with the data browser, then stop that source only | Count matches; within about 5 s the server address replaces it | DAT-9, UI-8 |
 | 11 | Open the info tab, then restart the Signal K server | Values change every second; Drops rises by one | UI-10, UI-12 |
 | 12 | Hold BOOT through all levels, let go at another level, restart | Screen and LED step together, tab stays, level is kept | BTN-4, BTN-5 |
+| 13 | On a network where mDNS finds the server, leave `SIGNALK_HOST` empty and build with a wrong `SIGNALK_PORT` | A server found by mDNS still connects | NET-5 |

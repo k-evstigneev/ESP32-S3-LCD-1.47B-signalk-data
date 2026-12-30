@@ -39,6 +39,7 @@ struct Event {
   EventType type;
   uint32_t value;  // disconnect reason, server address or connection id
   char *text;      // heap allocated, freed by the main task
+  uint16_t port;   // of the server that was found
 };
 static QueueHandle_t events;
 
@@ -80,6 +81,7 @@ static bool wsConnected = false;
 static bool tryGateway = false;
 static bool lookupRunning = false;
 static String serverHost;
+static uint16_t serverPort = SIGNALK_PORT;
 
 static bool haveHeading = false;
 static float headingDeg = 0;
@@ -111,8 +113,8 @@ static uint32_t uptimeSeconds() {
   return esp_timer_get_time() / 1000000;
 }
 
-static void postEvent(EventType type, uint32_t value = 0, char *text = nullptr) {
-  Event event = {type, value, text};
+static void postEvent(EventType type, uint32_t value = 0, char *text = nullptr, uint16_t port = 0) {
+  Event event = {type, value, text, port};
   // Messages can be lost, the next one is never far away. State changes must get through.
   TickType_t wait = type == EV_SK_MESSAGE ? 0 : pdMS_TO_TICKS(1000);
   if (xQueueSend(events, &event, wait) != pdTRUE) free(text);
@@ -264,8 +266,8 @@ static void stopServer() {
 }
 
 static void startServer() {
-  Serial.printf("[signalk] trying %s:%d\n", serverHost.c_str(), SIGNALK_PORT);
-  String uri = "ws://" + serverHost + ":" + SIGNALK_PORT + "/signalk/v1/stream?subscribe=none";
+  Serial.printf("[signalk] trying %s:%d\n", serverHost.c_str(), serverPort);
+  String uri = "ws://" + serverHost + ":" + serverPort + "/signalk/v1/stream?subscribe=none";
   esp_websocket_client_config_t cfg = {};
   cfg.uri = uri.c_str();
   cfg.disable_auto_reconnect = true;  // we may need to look for the server again
@@ -282,13 +284,18 @@ static void startServer() {
 // The mDNS query blocks for a few seconds, so it gets its own short-lived task
 static void lookupTask(void *) {
   uint32_t address = 0;
-  if (MDNS.queryService("signalk-ws", "tcp") > 0) address = MDNS.address(0);
-  postEvent(EV_SERVER_FOUND, address);
+  uint16_t port = 0;
+  if (MDNS.queryService("signalk-ws", "tcp") > 0) {
+    address = MDNS.address(0);
+    port = MDNS.port(0);
+  }
+  postEvent(EV_SERVER_FOUND, address, nullptr, port);
   vTaskDelete(nullptr);
 }
 
 static void connectServer() {
   if (serverHost.isEmpty()) {
+    serverPort = SIGNALK_PORT;  // unless the lookup finds another
     if (strlen(SIGNALK_HOST)) {
       serverHost = SIGNALK_HOST;
     } else if (tryGateway) {
@@ -690,6 +697,7 @@ static void handleEvent(const Event &event) {
       lookupRunning = false;
       if (!online || ws) break;
       serverHost = (event.value ? IPAddress(event.value) : WiFi.gatewayIP()).toString();
+      if (event.value && event.port) serverPort = event.port;
       startServer();
       break;
     case EV_SK_UP:

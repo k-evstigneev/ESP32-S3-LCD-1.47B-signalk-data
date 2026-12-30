@@ -68,7 +68,7 @@ While starting, the display shows WiFi, server and uptime details until it reach
    | --- | --- |
    | `WIFI_SSID`, `WIFI_PASSWORD` | Your WiFi network. With an empty SSID the board only lists nearby networks, as a hardware test. |
    | `SIGNALK_HOST` | Server address. Leave empty to find it automatically by mDNS, then try the WiFi gateway. |
-   | `SIGNALK_PORT` | Server port, normally 3000 |
+   | `SIGNALK_PORT` | Server port, normally 3000. A server found by mDNS is used on the port it advertises instead. |
 
 3. Connect the board by USB, then build, flash and watch the log:
 
