@@ -15,14 +15,15 @@ board's LED changes colour with it.
 | --- | --- | --- | --- |
 | HDM | Magnetic heading | `navigation.headingMagnetic` | Blue |
 | HDG | True heading: magnetic heading corrected for variation | the above and `navigation.magneticVariation` | White |
-| POS | Position in degrees and decimal minutes | `navigation.position` | Yellow |
+| POS | Position in degrees and decimal minutes, and the number of satellites used | `navigation.position` and `navigation.gnss.satellites` | Yellow |
 
-The bottom line shows the magnetic variation on HDM and HDG, and the server address and WiFi signal
-on POS, or on HDM when there is no variation data. If something is wrong, it says what is missing
-instead.
+The bottom line shows the magnetic variation on HDM and HDG, and the number of satellites and WiFi
+signal on POS. Without variation data on HDM, or a satellite count on POS, it shows the server
+address and WiFi signal. If something is wrong, it says what is missing instead.
 
 Old data is never left on screen: a heading or position older than 5 seconds, or a variation older
-than 60 seconds, is replaced by `---`. HDM keeps working without variation.
+than 60 seconds, is replaced by `---`. A satellite count older than 5 seconds is removed. HDM keeps
+working without variation, and POS without a satellite count.
 
 While starting, the display shows WiFi, server and uptime details until it reaches Signal K.
 

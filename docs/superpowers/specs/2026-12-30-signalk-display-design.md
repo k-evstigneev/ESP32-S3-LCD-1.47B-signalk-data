@@ -2,7 +2,7 @@
 
 | | |
 | --- | --- |
-| Status | Describes what exists, at commit `9543edd` (2026-12-30) |
+| Status | Describes what exists: commit `9543edd` (2026-12-30) plus the satellite count on POS |
 | Hardware | Waveshare ESP32-S3-LCD-1.47B |
 | Basis | Source code, README and a successful build. Behaviour was not re-tested on the board for this document. |
 
@@ -18,7 +18,7 @@ the WiFi access point and the Signal K server.
 
 ### Goals
 
-- Show magnetic heading, true heading and position.
+- Show magnetic heading, true heading and position, with the number of satellites used.
 - Never present old data as current.
 - Say what is missing when a value can't be shown.
 - Start and recover without user action, in whatever order the board, WiFi and server come up.
@@ -63,7 +63,7 @@ Uptime   14 s                      Uptime   19 s
 |    HDM    |    HDG    |    POS    |   |    HDM    |    HDG    |    POS    |
 |                                   |   |      59 °  26.250' N              |
 |               047 °               |   |     024 °  45.120' E              |
-|          Variation 8.4 E          |   |       10.10.10.1  -58 dBm         |
+|          Variation 8.4 E          |   |      9 satellites   -58 dBm       |
 +-----------------------------------+   +-----------------------------------+
 ```
 
@@ -71,7 +71,7 @@ Uptime   14 s                      Uptime   19 s
 | --- | --- | --- | --- | --- |
 | HDM | Magnetic heading | heading | Cyan | Blue |
 | HDG | Magnetic heading plus variation | heading and variation | White | White |
-| POS | Latitude and longitude | position | Yellow | Yellow |
+| POS | Latitude, longitude and satellites used | position | Yellow | Yellow |
 
 - **UI-4** HDM is selected at power-on. The selection is not remembered.
 - **UI-5** Headings are whole degrees, three digits, `000` to `359`. A value that rounds to 360
@@ -87,6 +87,7 @@ Uptime   14 s                      Uptime   19 s
 | No server connection | `Signal K: connecting to <server>` | Orange |
 | Tab has no fresh data | `Signal K: no heading data` (or `variation`, `position`) | Orange |
 | HDM or HDG, variation is fresh | `Variation 8.4 E` | Green |
+| POS, satellite count is fresh | `9 satellites   <signal> dBm` (`1 satellite`) | Green |
 | Otherwise | `<server>  <signal> dBm` | Green |
 
 - **UI-9** On HDG, a missing heading is reported before a missing variation.
@@ -115,6 +116,7 @@ All values come from the Signal K context `vessels.self`.
 | `navigation.headingMagnetic` | radians | converted to degrees | 5 s |
 | `navigation.magneticVariation` | radians, east positive | converted to degrees | 60 s |
 | `navigation.position` | degrees | used as received | 5 s |
+| `navigation.gnss.satellites` | count | satellites used in the fix, not in view | 5 s |
 
 - **DAT-1** The device subscribes to exactly these paths after every connection, with policy
   `instant` and a minimum period of 200 ms. It connects with `subscribe=none`, so nothing else is
@@ -125,6 +127,8 @@ All values come from the Signal K context `vessels.self`.
 - **DAT-4** A null or malformed heading or position clears that value at once.
 - **DAT-5** A null or malformed variation is ignored and the last good one kept until it is too
   old. Reason: a GPS without variation data publishes nulls alongside the real source.
+- **DAT-9** A null or malformed satellite count is ignored and the last good one kept until it is too
+  old, as another GPS may publish nulls. POS shows the position with or without a count.
 - **DAT-6** True heading is calculated here. `navigation.headingTrue` is not read.
 - **DAT-7** If several sources publish a path, the latest message wins.
 - **DAT-8** Messages over 8192 bytes are dropped. Invalid JSON is logged and ignored.
@@ -246,3 +250,4 @@ A manual pass covering the main behaviour. Not run for this document.
 | 7 | Restart the Signal K server | `---` at once, then recovery | NET-8 |
 | 8 | Restart the access point | WiFi message, then recovery | NET-2 |
 | 9 | Build with an empty `WIFI_SSID` | Network list | SCN-1 |
+| 10 | Compare the POS satellite count with the data browser, then stop that source only | Count matches; within about 5 s the server address replaces it | DAT-9, UI-8 |

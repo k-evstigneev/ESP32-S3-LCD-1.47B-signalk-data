@@ -10,6 +10,7 @@
 static const char *HEADING_PATH = "navigation.headingMagnetic";
 static const char *VARIATION_PATH = "navigation.magneticVariation";
 static const char *POSITION_PATH = "navigation.position";
+static const char *SATELLITES_PATH = "navigation.gnss.satellites";  // used in the fix, not in view
 static const uint8_t BUTTON_PIN = 0;  // BOOT
 static const uint8_t LED_PIN = 38;
 static const uint32_t DEBOUNCE_MS = 30;
@@ -82,6 +83,10 @@ static double latitude = 0;
 static double longitude = 0;
 static uint32_t positionAt = 0;
 
+static bool haveSatellites = false;
+static int satellites = 0;
+static uint32_t satellitesAt = 0;
+
 static void postEvent(EventType type, uint32_t value = 0, char *text = nullptr) {
   Event event = {type, value, text};
   // Messages can be lost, the next one is never far away. State changes must get through.
@@ -128,7 +133,7 @@ static void retryWifi() {
 static void subscribe() {
   JsonDocument doc;
   doc["context"] = "vessels.self";
-  for (const char *path : {HEADING_PATH, VARIATION_PATH, POSITION_PATH}) {
+  for (const char *path : {HEADING_PATH, VARIATION_PATH, POSITION_PATH, SATELLITES_PATH}) {
     JsonObject sub = doc["subscribe"].add<JsonObject>();
     sub["path"] = path;
     sub["policy"] = "instant";
@@ -166,6 +171,15 @@ static void handlePosition(JsonVariant value) {
   Serial.printf("[signalk] position %.6f %.6f\n", latitude, longitude);
 }
 
+// Nulls are ignored, as another GPS may publish them alongside the real source
+static void handleSatellites(JsonVariant value) {
+  if (!value.is<int>()) return;
+  satellites = value;
+  satellitesAt = millis();
+  haveSatellites = true;
+  Serial.printf("[signalk] satellites %d\n", satellites);
+}
+
 static void handleDelta(const char *text) {
   JsonDocument doc;
   if (deserializeJson(doc, text)) {
@@ -177,6 +191,7 @@ static void handleDelta(const char *text) {
       if (v["path"] == HEADING_PATH) handleHeading(v["value"]);
       if (v["path"] == VARIATION_PATH) handleVariation(v["value"]);
       if (v["path"] == POSITION_PATH) handlePosition(v["value"]);
+      if (v["path"] == SATELLITES_PATH) handleSatellites(v["value"]);
     }
   }
 }
@@ -446,6 +461,9 @@ static void draw() {
   } else if (mode != MODE_POSITION && variationFresh) {
     status = "Variation " + String(fabsf(variationDeg), 1) + (variationDeg < 0 ? " W" : " E");
     color = TFT_GREEN;
+  } else if (mode == MODE_POSITION && freshFor(haveSatellites, satellitesAt, STALE_MS) > 0) {
+    status = String(satellites) + (satellites == 1 ? " satellite   " : " satellites   ") + currentRssi() + " dBm";
+    color = TFT_GREEN;
   } else {
     status = serverHost + "  " + currentRssi() + " dBm";
     color = TFT_GREEN;
@@ -566,7 +584,8 @@ static void handleEvent(const Event &event) {
 static TickType_t timeToNextDeadline() {
   uint32_t wait = min(min(wifiRetry.remaining(), serverRetry.remaining()), debounce.remaining());
   for (uint32_t left : {freshFor(haveHeading, headingAt, STALE_MS), freshFor(havePosition, positionAt, STALE_MS),
-                        freshFor(haveVariation, variationAt, VARIATION_STALE_MS)}) {
+                        freshFor(haveVariation, variationAt, VARIATION_STALE_MS),
+                        freshFor(haveSatellites, satellitesAt, STALE_MS)}) {
     if (left) wait = min(wait, left);
   }
   if (starting) wait = min(wait, (uint32_t)(1000 - millis() % 1000));  // uptime on the splash screen
